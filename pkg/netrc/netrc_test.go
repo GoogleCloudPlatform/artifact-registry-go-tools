@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -297,4 +298,77 @@ func TestLoad(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSave(t *testing.T) {
+	t.Run("creates new file with 0600 permissions", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), ".netrc")
+		want := "machine us-west1-go.pkg.dev\nlogin oauth2accesstoken\npassword test-token\n"
+
+		if err := Save(want, path); err != nil {
+			t.Fatalf("Save() error = %v", err)
+		}
+
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("os.ReadFile() error = %v", err)
+		}
+		if string(got) != want {
+			t.Errorf("unexpected content: got %q, want %q", string(got), want)
+		}
+
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("os.Stat() error = %v", err)
+			}
+			if gotPerm := info.Mode().Perm(); gotPerm != 0600 {
+				t.Errorf("unexpected permissions: got %04o, want 0600", gotPerm)
+			}
+		}
+	})
+
+	t.Run("tightens permissions and truncates existing over-permissive file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), ".netrc")
+		initial := "machine us-west1-go.pkg.dev\nlogin oauth2accesstoken\npassword old-much-longer-token-value\n"
+		if err := os.WriteFile(path, []byte(initial), 0777); err != nil {
+			t.Fatalf("os.WriteFile() error = %v", err)
+		}
+		if runtime.GOOS != "windows" {
+			if err := os.Chmod(path, 0777); err != nil {
+				t.Fatalf("os.Chmod() error = %v", err)
+			}
+		}
+
+		want := "machine us-west1-go.pkg.dev\nlogin oauth2accesstoken\npassword new\n"
+		if err := Save(want, path); err != nil {
+			t.Fatalf("Save() error = %v", err)
+		}
+
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("os.ReadFile() error = %v", err)
+		}
+		if string(got) != want {
+			t.Errorf("unexpected content: got %q, want %q", string(got), want)
+		}
+
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("os.Stat() error = %v", err)
+			}
+			if gotPerm := info.Mode().Perm(); gotPerm != 0600 {
+				t.Errorf("unexpected permissions: got %04o, want 0600", gotPerm)
+			}
+		}
+	})
+
+	t.Run("returns error for non-existent directory", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "missing", ".netrc")
+		err := Save("content", path)
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Save() error = %v, want %v", err, os.ErrNotExist)
+		}
+	})
 }
