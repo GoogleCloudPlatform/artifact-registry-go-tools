@@ -86,16 +86,28 @@ func Load() (string, string, error) {
 	return netrcPath, string(data), nil
 }
 
-// Save saves the .netrc file.
-func Save(netrc, path string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0777)
-	defer f.Close()
+// Save saves the .netrc file with 0600 permissions.
+func Save(netrc, path string) (retErr error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
-		return fmt.Errorf("Save: %v", err)
+		return fmt.Errorf("Save: %w", err)
+	}
+	defer func() {
+		if err := f.Close(); err != nil && retErr == nil {
+			retErr = fmt.Errorf("Save: %w", err)
+		}
+	}()
+
+	if err := f.Chmod(0600); err != nil {
+		return fmt.Errorf("Save: %w", err)
+	}
+
+	if err := f.Truncate(0); err != nil {
+		return fmt.Errorf("Save: %w", err)
 	}
 
 	if _, err := f.WriteString(netrc); err != nil {
-		return fmt.Errorf("Save: %v", err)
+		return fmt.Errorf("Save: %w", err)
 	}
 	return nil
 }
